@@ -135,7 +135,7 @@ function buildNodeInfoList(
 
   // 文本节点
   for (const node of workflowConfig.textNodes) {
-    if (node.promptType === 'positive') {
+    if (node.promptType === 'positive' || node.promptType === 'unknown') {
       nodeInfoList.push({
         nodeId: node.nodeId,
         fieldName: node.fieldName,
@@ -148,7 +148,6 @@ function buildNodeInfoList(
         fieldValue: '',
       });
     }
-    // unknown 类型的文本节点不处理
   }
 
   return nodeInfoList;
@@ -241,10 +240,12 @@ export async function startTest(
   request: Request,
   workflowConfigId: string,
   taskCount: number,
+  bodyApiKey?: string,
 ): Promise<{ sessionId: string } | { error: string }> {
-  const apiKey = getApiKey(request);
+  // 优先从 cookie 读取，回退从请求体读取
+  const apiKey = getApiKey(request) || bodyApiKey || null;
   if (!apiKey) {
-    return { error: 'API Key not found in cookie' };
+    return { error: 'API Key 未找到，请在设置页面输入 API Key 或在首页填写' };
   }
 
   const workflowConfig = getWorkflowById(workflowConfigId);
@@ -393,6 +394,7 @@ export function getTestStatus(sessionId: string): TestSession | null {
 export async function cancelTest(
   request: Request,
   sessionId: string,
+  bodyApiKey?: string,
 ): Promise<{ success: boolean } | { error: string }> {
   const session = activeSessions.get(sessionId);
   if (!session) {
@@ -403,7 +405,8 @@ export async function cancelTest(
     return { error: 'Session is not running' };
   }
 
-  const apiKey = getApiKey(request);
+  // 优先从 cookie 读取，回退从请求体读取
+  const apiKey = getApiKey(request) || bodyApiKey || null;
   if (!apiKey) {
     return { error: 'API Key not found' };
   }

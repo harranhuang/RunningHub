@@ -24,7 +24,6 @@ import { Progress } from '@/components/ui/progress';
 import {
   Play,
   Square,
-  Clock,
   CheckCircle2,
   XCircle,
   Loader2,
@@ -34,6 +33,7 @@ import {
   ArrowDown,
   ArrowUp,
   Activity,
+  Key,
 } from 'lucide-react';
 
 // Types
@@ -91,6 +91,22 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
 
+  // API Key 状态
+  const [apiKey, setApiKey] = useState('');
+  const [hasApiKey, setHasApiKey] = useState(false);
+
+  // 从 Cookie 检查 API Key
+  useEffect(() => {
+    const cookieApiKey = document.cookie
+      .split('; ')
+      .find(row => row.startsWith('rh_api_key='))
+      ?.split('=')[1];
+    if (cookieApiKey) {
+      setApiKey(decodeURIComponent(cookieApiKey));
+      setHasApiKey(true);
+    }
+  }, []);
+
   // 加载工作流列表
   const fetchWorkflows = useCallback(async () => {
     const res = await fetch('/api/workflows');
@@ -138,9 +154,13 @@ export default function HomePage() {
   }, [sessionId, isTesting]);
 
   // 开始测试
-  const startTest = async () => {
+  const startTestFn = async () => {
     const count = Number(taskCount);
     if (!selectedWorkflowId || isNaN(count) || count < 1 || count > 100) return;
+    if (!apiKey.trim()) {
+      setError('请先输入 API Key');
+      return;
+    }
 
     setError(null);
     setTestStatus(null);
@@ -153,6 +173,7 @@ export default function HomePage() {
         body: JSON.stringify({
           workflowConfigId: selectedWorkflowId,
           taskCount: count,
+          apiKey: apiKey.trim(),
         }),
       });
 
@@ -171,13 +192,13 @@ export default function HomePage() {
   };
 
   // 取消测试
-  const cancelTest = async () => {
+  const cancelTestFn = async () => {
     if (!sessionId) return;
     try {
       await fetch('/api/test/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, apiKey: apiKey.trim() }),
       });
     } catch {
       // 忽略
@@ -239,6 +260,33 @@ export default function HomePage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {/* API Key 输入 */}
+          <div className="flex items-end gap-3 mb-4 pb-4 border-b border-border">
+            <div className="space-y-2 flex-1 max-w-md">
+              <Label className="text-xs flex items-center gap-1.5">
+                <Key className="h-3 w-3" />
+                RunningHub API Key
+              </Label>
+              <Input
+                type="password"
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  setHasApiKey(false);
+                }}
+                placeholder="输入 32 位 API Key"
+                className="font-mono text-sm"
+                disabled={isTesting}
+              />
+            </div>
+            {hasApiKey && (
+              <div className="flex items-center gap-1.5 text-xs text-primary pb-2.5">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                已保存
+              </div>
+            )}
+          </div>
+
           <div className="flex items-end gap-4">
             <div className="space-y-2 flex-1">
               <Label className="text-xs">工作流</Label>
@@ -275,15 +323,15 @@ export default function HomePage() {
             </div>
             {!isTesting ? (
               <Button
-                onClick={startTest}
-                disabled={!selectedWorkflowId || !taskCount || Number(taskCount) < 1}
+                onClick={startTestFn}
+                disabled={!selectedWorkflowId || !taskCount || Number(taskCount) < 1 || !apiKey.trim()}
                 size="default"
               >
                 <Play className="h-4 w-4 mr-1.5" />
                 测试性能
               </Button>
             ) : (
-              <Button variant="destructive" onClick={cancelTest} size="default">
+              <Button variant="destructive" onClick={cancelTestFn} size="default">
                 <Square className="h-4 w-4 mr-1.5" />
                 取消测试
               </Button>

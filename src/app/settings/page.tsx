@@ -111,7 +111,8 @@ export default function SettingsPage() {
   // 保存 API Key
   const saveApiKey = () => {
     if (!apiKey.trim()) return;
-    document.cookie = `rh_api_key=${encodeURIComponent(apiKey.trim())}; path=/; max-age=${30 * 24 * 3600}; SameSite=Lax`;
+    const isSecure = window.location.protocol === 'https:';
+    document.cookie = `rh_api_key=${encodeURIComponent(apiKey.trim())}; path=/; max-age=${30 * 24 * 3600}; SameSite=Lax${isSecure ? '; Secure' : ''}`;
     setApiKeySaved(true);
   };
 
@@ -482,21 +483,21 @@ export default function SettingsPage() {
                           <div className="flex-1">
                             <div className="text-sm font-medium">Node {node.nodeId}</div>
                             <div className="text-xs text-muted-foreground">
-                              {node.title} — {node.promptType === 'positive' ? '正向提示词' : node.promptType === 'negative' ? '负向提示词(留空)' : '未知类型'}
+                              {node.title} — {node.promptType === 'positive' ? '正向提示词' : node.promptType === 'negative' ? '负向提示词(留空)' : '未知类型(将填入提示词)'}
                             </div>
                           </div>
                           <Badge variant={node.promptType === 'positive' ? 'default' : 'secondary'} className="text-xs">
-                            {node.promptType === 'positive' ? '正向' : node.promptType === 'negative' ? '负向' : '未知'}
+                            {node.promptType === 'positive' ? '正向' : node.promptType === 'negative' ? '负向(留空)' : '未知(填入提示词)'}
                           </Badge>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  {/* 提示词输入 */}
-                  {parsedTextNodes.some(n => n.promptType === 'positive') && (
+                  {/* 提示词输入 - 只要有非负向文本节点就显示 */}
+                  {parsedTextNodes.some(n => n.promptType !== 'negative') && (
                     <div className="space-y-2">
-                      <Label htmlFor="prompt" className="text-xs">正向提示词（所有正向文本节点统一使用）</Label>
+                      <Label htmlFor="prompt" className="text-xs">正向提示词（所有正向及未知类型文本节点统一使用）</Label>
                       <Textarea
                         id="prompt"
                         value={newPrompt}

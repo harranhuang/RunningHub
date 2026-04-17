@@ -25,14 +25,13 @@ export async function GET(request: NextRequest) {
   // 仅当所有任务完成且至少有3个成功任务时才计算性能
   if (session.status !== 'RUNNING' && successTasks.length >= 3) {
     const costTimes = successTasks.map(t => t.costTime!);
-    const maxTime = Math.max(...costTimes);
-    const minTime = Math.min(...costTimes);
+    const sorted = [...costTimes].sort((a, b) => a - b);
+    const maxTime = sorted[sorted.length - 1];
+    const minTime = sorted[0];
 
-    // 去掉最高和最低后取平均
-    const remaining = costTimes.filter(t => t !== maxTime && t !== minTime);
-    const avgTime = remaining.length > 0
-      ? remaining.reduce((a, b) => a + b, 0) / remaining.length
-      : costTimes.reduce((a, b) => a + b, 0) / costTimes.length; // 如果全部相同则全算
+    // 去掉一个最高和一个最低后取平均
+    const remaining = sorted.slice(1, -1);
+    const avgTime = remaining.reduce((a, b) => a + b, 0) / remaining.length;
 
     performanceStats = {
       maxTime,

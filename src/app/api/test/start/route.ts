@@ -3,7 +3,7 @@ import { startTest } from '@/lib/test-manager';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { workflowConfigId, taskCount } = body;
+  const { workflowConfigId, taskCount, apiKey: bodyApiKey } = body;
 
   if (!workflowConfigId || !taskCount) {
     return NextResponse.json({ error: 'workflowConfigId and taskCount are required' }, { status: 400 });
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'taskCount must be between 1 and 100' }, { status: 400 });
   }
 
-  const result = await startTest(request, workflowConfigId, count);
+  const result = await startTest(request, workflowConfigId, count, bodyApiKey);
 
   if ('error' in result) {
     return NextResponse.json({ error: result.error }, { status: 400 });

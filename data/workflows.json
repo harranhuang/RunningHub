@@ -1,23 +1,28 @@
 {
   "workflows": [
     {
-      "id": "wf_1776420871645_x1uxae",
-      "name": "2045014884290666498",
-      "workflowId": "2045014884290666498",
+      "id": "wf_1776439164085_2btukr",
+      "name": "Qwen2511Lightning-融图-v3.0",
+      "workflowId": "2045042216690782210",
       "prompt": "",
       "characterNodes": [
         {
-          "nodeId": "14",
+          "nodeId": "23",
           "fieldName": "image"
         },
         {
-          "nodeId": "19",
+          "nodeId": "27",
           "fieldName": "image"
         }
       ],
-      "sceneNodes": [],
+      "sceneNodes": [
+        {
+          "nodeId": "28",
+          "fieldName": "image"
+        }
+      ],
       "textNodes": [],
-      "createdAt": "2026-04-17T10:14:31.645Z"
+      "createdAt": "2026-04-17T15:19:24.085Z"
     }
   ]
 }
