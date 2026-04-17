@@ -33,7 +33,6 @@ import {
   ArrowDown,
   ArrowUp,
   Activity,
-  Key,
 } from 'lucide-react';
 
 // Types
@@ -91,8 +90,7 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
 
-  // API Key 状态
-  const [apiKey, setApiKey] = useState('');
+  // API Key 状态（仅从 Cookie 读取，不提供编辑）
   const [hasApiKey, setHasApiKey] = useState(false);
 
   // 从 Cookie 检查 API Key
@@ -102,7 +100,6 @@ export default function HomePage() {
       .find(row => row.startsWith('rh_api_key='))
       ?.split('=')[1];
     if (cookieApiKey) {
-      setApiKey(decodeURIComponent(cookieApiKey));
       setHasApiKey(true);
     }
   }, []);
@@ -157,10 +154,6 @@ export default function HomePage() {
   const startTestFn = async () => {
     const count = Number(taskCount);
     if (!selectedWorkflowId || isNaN(count) || count < 1 || count > 100) return;
-    if (!apiKey.trim()) {
-      setError('请先输入 API Key');
-      return;
-    }
 
     setError(null);
     setTestStatus(null);
@@ -173,7 +166,6 @@ export default function HomePage() {
         body: JSON.stringify({
           workflowConfigId: selectedWorkflowId,
           taskCount: count,
-          apiKey: apiKey.trim(),
         }),
       });
 
@@ -198,7 +190,7 @@ export default function HomePage() {
       await fetch('/api/test/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, apiKey: apiKey.trim() }),
+        body: JSON.stringify({ sessionId }),
       });
     } catch {
       // 忽略
@@ -260,32 +252,14 @@ export default function HomePage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {/* API Key 输入 */}
-          <div className="flex items-end gap-3 mb-4 pb-4 border-b border-border">
-            <div className="space-y-2 flex-1 max-w-md">
-              <Label className="text-xs flex items-center gap-1.5">
-                <Key className="h-3 w-3" />
-                RunningHub API Key
-              </Label>
-              <Input
-                type="password"
-                value={apiKey}
-                onChange={(e) => {
-                  setApiKey(e.target.value);
-                  setHasApiKey(false);
-                }}
-                placeholder="输入 32 位 API Key"
-                className="font-mono text-sm"
-                disabled={isTesting}
-              />
+          {/* API Key 状态 */}
+          {!hasApiKey && (
+            <div className="flex items-center gap-2 mb-4 pb-4 border-b border-border text-sm">
+              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
+              <span className="text-muted-foreground">未检测到 API Key，请先</span>
+              <a href="/settings" className="text-primary hover:underline font-medium">前往设置页配置</a>
             </div>
-            {hasApiKey && (
-              <div className="flex items-center gap-1.5 text-xs text-primary pb-2.5">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                已保存
-              </div>
-            )}
-          </div>
+          )}
 
           <div className="flex items-end gap-4">
             <div className="space-y-2 flex-1">
@@ -324,7 +298,7 @@ export default function HomePage() {
             {!isTesting ? (
               <Button
                 onClick={startTestFn}
-                disabled={!selectedWorkflowId || !taskCount || Number(taskCount) < 1 || !apiKey.trim()}
+                disabled={!selectedWorkflowId || !taskCount || Number(taskCount) < 1 || !hasApiKey}
                 size="default"
               >
                 <Play className="h-4 w-4 mr-1.5" />
@@ -416,7 +390,7 @@ export default function HomePage() {
                       {getStatusBadge(task.status)}
                       {task.costTime !== null && (
                         <span className="text-xs text-muted-foreground w-20 text-right">
-                          {task.costTime}s
+                          {task.costTime.toFixed(2)}s
                         </span>
                       )}
                       {task.error && (
@@ -440,24 +414,24 @@ export default function HomePage() {
                   性能统计
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  基于 {testStatus.performanceStats.successCount} 个成功任务的 taskCostTime
+                  基于 {testStatus.performanceStats.successCount} 个成功任务的服务端耗时
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-3 gap-6">
                   <div className="text-center p-4 rounded-lg border border-border">
                     <ArrowDown className="h-5 w-5 mx-auto mb-2 text-muted-foreground" />
-                    <div className="text-2xl font-bold">{testStatus.performanceStats.minTime}s</div>
+                    <div className="text-2xl font-bold">{testStatus.performanceStats.minTime.toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">最短耗时</div>
                   </div>
                   <div className="text-center p-4 rounded-lg border-2 border-primary">
                     <Timer className="h-5 w-5 mx-auto mb-2 text-primary" />
-                    <div className="text-2xl font-bold text-primary">{testStatus.performanceStats.avgTime}s</div>
+                    <div className="text-2xl font-bold text-primary">{testStatus.performanceStats.avgTime.toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">平均耗时 (去极值)</div>
                   </div>
                   <div className="text-center p-4 rounded-lg border border-border">
                     <ArrowUp className="h-5 w-5 mx-auto mb-2 text-muted-foreground" />
-                    <div className="text-2xl font-bold">{testStatus.performanceStats.maxTime}s</div>
+                    <div className="text-2xl font-bold">{testStatus.performanceStats.maxTime.toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">最长耗时</div>
                   </div>
                 </div>

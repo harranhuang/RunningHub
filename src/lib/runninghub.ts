@@ -85,6 +85,7 @@ export async function createTask(
       apiKey,
       workflowId,
       nodeInfoList,
+      instanceType: 'Plus',
     }),
   });
   return res.json();
