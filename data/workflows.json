@@ -1,3 +1,23 @@
 {
-  "workflows": []
+  "workflows": [
+    {
+      "id": "wf_1776420871645_x1uxae",
+      "name": "2045014884290666498",
+      "workflowId": "2045014884290666498",
+      "prompt": "",
+      "characterNodes": [
+        {
+          "nodeId": "14",
+          "fieldName": "image"
+        },
+        {
+          "nodeId": "19",
+          "fieldName": "image"
+        }
+      ],
+      "sceneNodes": [],
+      "textNodes": [],
+      "createdAt": "2026-04-17T10:14:31.645Z"
+    }
+  ]
 }
