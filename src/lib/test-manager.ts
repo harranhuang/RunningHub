@@ -5,6 +5,7 @@
 
 import { createTask, queryTaskStatus, queryTaskOutputs, uploadFile, cancelTask } from '@/lib/runninghub';
 import { getWorkflowById, type WorkflowConfig } from '@/lib/workflow-store';
+import { getApiKey as getStoredApiKey } from '@/lib/apikey-store';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { randomInt } from 'crypto';
@@ -35,7 +36,18 @@ const activeSessions = new Map<string, TestSession>();
 // 轮询定时器
 const pollingTimers = new Map<string, NodeJS.Timeout>();
 
-function getApiKey(request: Request): string | null {
+/**
+ * 获取 API Key：优先从服务端存储读取，回退从 Cookie 读取
+ */
+function resolveApiKey(request: Request, bodyApiKey?: string): string | null {
+  // 1. 优先从服务端文件存储读取
+  const storedKey = getStoredApiKey();
+  if (storedKey) return storedKey;
+
+  // 2. 回退从请求 body 读取
+  if (bodyApiKey) return bodyApiKey;
+
+  // 3. 最后回退从 Cookie 读取
   const cookieHeader = request.headers.get('cookie') || '';
   const match = cookieHeader.match(/(?:^|;\s*)rh_api_key=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : null;
@@ -242,10 +254,10 @@ export async function startTest(
   taskCount: number,
   bodyApiKey?: string,
 ): Promise<{ sessionId: string } | { error: string }> {
-  // 优先从 cookie 读取，回退从请求体读取
-  const apiKey = getApiKey(request) || bodyApiKey || null;
+  // 从服务端存储 / Cookie / body 获取 API Key
+  const apiKey = resolveApiKey(request, bodyApiKey);
   if (!apiKey) {
-    return { error: 'API Key 未找到，请在设置页面输入 API Key 或在首页填写' };
+    return { error: 'API Key 未找到，请先在设置页面配置 API Key' };
   }
 
   const workflowConfig = getWorkflowById(workflowConfigId);
@@ -405,8 +417,8 @@ export async function cancelTest(
     return { error: 'Session is not running' };
   }
 
-  // 优先从 cookie 读取，回退从请求体读取
-  const apiKey = getApiKey(request) || bodyApiKey || null;
+  // 从服务端存储 / Cookie / body 获取 API Key
+  const apiKey = resolveApiKey(request, bodyApiKey);
   if (!apiKey) {
     return { error: 'API Key not found' };
   }

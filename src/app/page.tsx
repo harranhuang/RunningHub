@@ -90,18 +90,19 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
 
-  // API Key 状态（仅从 Cookie 读取，不提供编辑）
+  // API Key 状态（通过 API 查询服务端存储）
   const [hasApiKey, setHasApiKey] = useState(false);
 
-  // 从 Cookie 检查 API Key
+  // 检查 API Key 是否已配置
   useEffect(() => {
-    const cookieApiKey = document.cookie
-      .split('; ')
-      .find(row => row.startsWith('rh_api_key='))
-      ?.split('=')[1];
-    if (cookieApiKey) {
-      setHasApiKey(true);
-    }
+    fetch('/api/apikey')
+      .then(res => res.json())
+      .then(data => {
+        setHasApiKey(data.hasApiKey || false);
+      })
+      .catch(() => {
+        setHasApiKey(false);
+      });
   }, []);
 
   // 加载工作流列表

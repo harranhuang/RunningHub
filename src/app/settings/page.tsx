@@ -85,16 +85,18 @@ export default function SettingsPage() {
   const [newPrompt, setNewPrompt] = useState('');
   const [parseStep, setParseStep] = useState<'input' | 'config'>('input');
 
-  // 加载 API Key from cookie
+  // 加载 API Key 状态（通过 API 查询服务端存储）
   useEffect(() => {
-    const cookieApiKey = document.cookie
-      .split('; ')
-      .find(row => row.startsWith('rh_api_key='))
-      ?.split('=')[1];
-    if (cookieApiKey) {
-      setApiKey(decodeURIComponent(cookieApiKey));
-      setApiKeySaved(true);
-    }
+    fetch('/api/apikey')
+      .then(res => res.json())
+      .then(data => {
+        if (data.hasApiKey) {
+          setApiKeySaved(true);
+        }
+      })
+      .catch(() => {
+        // 忽略
+      });
   }, []);
 
   // 加载工作流列表
@@ -108,12 +110,23 @@ export default function SettingsPage() {
     fetchWorkflows();
   }, [fetchWorkflows]);
 
-  // 保存 API Key
-  const saveApiKey = () => {
+  // 保存 API Key（通过 API 存储到服务端）
+  const saveApiKeyFn = async () => {
     if (!apiKey.trim()) return;
-    const isSecure = window.location.protocol === 'https:';
-    document.cookie = `rh_api_key=${encodeURIComponent(apiKey.trim())}; path=/; max-age=${30 * 24 * 3600}; SameSite=Lax${isSecure ? '; Secure' : ''}`;
-    setApiKeySaved(true);
+    try {
+      const res = await fetch('/api/apikey', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: apiKey.trim() }),
+      });
+      if (res.ok) {
+        setApiKeySaved(true);
+      } else {
+        alert('保存失败');
+      }
+    } catch {
+      alert('保存请求失败');
+    }
   };
 
   // 解析工作流节点
@@ -250,7 +263,7 @@ export default function SettingsPage() {
               placeholder="输入 32 位 API Key"
               className="max-w-md font-mono text-sm"
             />
-            <Button onClick={saveApiKey} disabled={!apiKey.trim()} size="sm">
+            <Button onClick={saveApiKeyFn} disabled={!apiKey.trim()} size="sm">
               {apiKeySaved ? '已保存' : '保存'}
             </Button>
             {apiKeySaved && (

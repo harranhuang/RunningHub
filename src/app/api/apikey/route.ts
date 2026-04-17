@@ -1,12 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { saveApiKey, getApiKey, deleteApiKey } from '@/lib/apikey-store';
 
-export async function GET(request: NextRequest) {
-  const cookieHeader = request.headers.get('cookie') || '';
-  const match = cookieHeader.match(/(?:^|;\s*)rh_api_key=([^;]*)/);
-  const apiKey = match ? decodeURIComponent(match[1]) : null;
-
+export async function GET() {
+  const apiKey = getApiKey();
   return NextResponse.json({
     hasApiKey: !!apiKey,
-    // 不返回实际 key 值，仅返回是否存在
   });
+}
+
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  const { apiKey } = body;
+
+  if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
+    return NextResponse.json({ error: 'API Key is required' }, { status: 400 });
+  }
+
+  saveApiKey(apiKey.trim());
+  return NextResponse.json({ success: true });
+}
+
+export async function DELETE() {
+  deleteApiKey();
+  return NextResponse.json({ success: true });
 }
