@@ -1,0 +1,455 @@
+/**
+ * 测试执行管理器
+ * 管理并行任务的生命周期：提交、轮询、取消、统计
+ */
+
+import { createTask, queryTaskStatus, queryTaskOutputs, uploadFile, cancelTask } from '@/lib/runninghub';
+import { getWorkflowById, type WorkflowConfig } from '@/lib/workflow-store';
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
+import { randomInt } from 'crypto';
+
+export type TaskStatus = 'PENDING' | 'RUNNING' | 'QUEUED' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+
+export interface TestTask {
+  id: string; // 本地生成的 ID
+  taskId: string | null; // RunningHub 返回的 taskId
+  status: TaskStatus;
+  costTime: number | null; // taskCostTime (秒)，仅 SUCCESS 时有值
+  error: string | null;
+  submittedAt: number; // timestamp
+}
+
+export interface TestSession {
+  id: string;
+  workflowConfig: WorkflowConfig;
+  totalTasks: number;
+  tasks: TestTask[];
+  status: 'RUNNING' | 'COMPLETED' | 'CANCELLED';
+  startedAt: number;
+  completedAt: number | null;
+}
+
+// 内存中的活跃测试会话
+const activeSessions = new Map<string, TestSession>();
+// 轮询定时器
+const pollingTimers = new Map<string, NodeJS.Timeout>();
+
+function getApiKey(request: Request): string | null {
+  const cookieHeader = request.headers.get('cookie') || '';
+  const match = cookieHeader.match(/(?:^|;\s*)rh_api_key=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/**
+ * 从本地目录读取图片并上传到 RunningHub
+ */
+async function uploadLocalImage(
+  apiKey: string,
+  directory: string,
+  fileName: string
+): Promise<string | null> {
+  const filePath = join(process.cwd(), directory, fileName);
+  try {
+    const fileBuffer = readFileSync(filePath);
+    const ext = fileName.substring(fileName.lastIndexOf('.')).toLowerCase();
+    const contentTypeMap: Record<string, string> = {
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.webp': 'image/webp',
+      '.bmp': 'image/bmp',
+    };
+    const contentType = contentTypeMap[ext] || 'image/png';
+
+    const result = await uploadFile(apiKey, fileBuffer, fileName, contentType);
+    if (result.code === 0) {
+      return result.data.fileName;
+    }
+    console.error(`Upload failed for ${fileName}:`, result.message);
+    return null;
+  } catch (error) {
+    console.error(`Error uploading ${fileName}:`, error);
+    return null;
+  }
+}
+
+/**
+ * 获取目录中的图片文件列表
+ */
+function getImageFiles(directory: string): string[] {
+  const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp']);
+  const dirPath = join(process.cwd(), directory);
+  try {
+    const files = readdirSync(dirPath);
+    return files.filter((f: string) => {
+      const ext = f.substring(f.lastIndexOf('.')).toLowerCase();
+      return IMAGE_EXTENSIONS.has(ext);
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 随机选择一张图片
+ */
+function pickRandomImage(images: string[]): string | null {
+  if (images.length === 0) return null;
+  return images[randomInt(images.length)];
+}
+
+/**
+ * 构建 nodeInfoList
+ */
+function buildNodeInfoList(
+  workflowConfig: WorkflowConfig,
+  characterFileNames: Map<string, string>, // nodeId -> uploaded fileName
+  sceneFileNames: Map<string, string>, // nodeId -> uploaded fileName
+): Array<{ nodeId: string; fieldName: string; fieldValue: string }> {
+  const nodeInfoList: Array<{ nodeId: string; fieldName: string; fieldValue: string }> = [];
+
+  // 角色图节点
+  for (const node of workflowConfig.characterNodes) {
+    const fileName = characterFileNames.get(node.nodeId);
+    if (fileName) {
+      nodeInfoList.push({
+        nodeId: node.nodeId,
+        fieldName: node.fieldName,
+        fieldValue: fileName,
+      });
+    }
+  }
+
+  // 场景图节点
+  for (const node of workflowConfig.sceneNodes) {
+    const fileName = sceneFileNames.get(node.nodeId);
+    if (fileName) {
+      nodeInfoList.push({
+        nodeId: node.nodeId,
+        fieldName: node.fieldName,
+        fieldValue: fileName,
+      });
+    }
+  }
+
+  // 文本节点
+  for (const node of workflowConfig.textNodes) {
+    if (node.promptType === 'positive') {
+      nodeInfoList.push({
+        nodeId: node.nodeId,
+        fieldName: node.fieldName,
+        fieldValue: workflowConfig.prompt,
+      });
+    } else if (node.promptType === 'negative') {
+      nodeInfoList.push({
+        nodeId: node.nodeId,
+        fieldName: node.fieldName,
+        fieldValue: '',
+      });
+    }
+    // unknown 类型的文本节点不处理
+  }
+
+  return nodeInfoList;
+}
+
+/**
+ * 提交单个测试任务（上传图片 + 创建任务）
+ */
+async function submitSingleTask(
+  apiKey: string,
+  workflowConfig: WorkflowConfig,
+  characterImages: string[],
+  sceneImages: string[],
+  taskIndex: number,
+  sessionId: string,
+): Promise<TestTask> {
+  const taskId_local = `${sessionId}_task_${taskIndex}`;
+
+  try {
+    // 为每个图片节点上传随机图片（并行上传）
+    const characterFileNames = new Map<string, string>();
+    const sceneFileNames = new Map<string, string>();
+
+    // 并行上传角色图
+    const charUploadPromises = workflowConfig.characterNodes.map(async (node) => {
+      const randomChar = pickRandomImage(characterImages);
+      if (randomChar) {
+        const uploaded = await uploadLocalImage(apiKey, 'characters', randomChar);
+        if (uploaded) {
+          characterFileNames.set(node.nodeId, uploaded);
+        }
+      }
+    });
+
+    // 并行上传场景图
+    const sceneUploadPromises = workflowConfig.sceneNodes.map(async (node) => {
+      const randomScene = pickRandomImage(sceneImages);
+      if (randomScene) {
+        const uploaded = await uploadLocalImage(apiKey, 'scenes', randomScene);
+        if (uploaded) {
+          sceneFileNames.set(node.nodeId, uploaded);
+        }
+      }
+    });
+
+    await Promise.all([...charUploadPromises, ...sceneUploadPromises]);
+
+    // 构建 nodeInfoList
+    const nodeInfoList = buildNodeInfoList(workflowConfig, characterFileNames, sceneFileNames);
+
+    // 提交任务
+    const result = await createTask(apiKey, workflowConfig.workflowId, nodeInfoList);
+
+    if (result.code === 0 && result.data?.taskId) {
+      return {
+        id: taskId_local,
+        taskId: result.data.taskId,
+        status: (result.data.taskStatus || 'RUNNING') as TaskStatus,
+        costTime: null,
+        error: null,
+        submittedAt: Date.now(),
+      };
+    } else {
+      return {
+        id: taskId_local,
+        taskId: null,
+        status: 'FAILED',
+        costTime: null,
+        error: `Submit failed: code=${result.code}, msg=${result.msg}`,
+        submittedAt: Date.now(),
+      };
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return {
+      id: taskId_local,
+      taskId: null,
+      status: 'FAILED',
+      costTime: null,
+      error: message,
+      submittedAt: Date.now(),
+    };
+  }
+}
+
+/**
+ * 启动测试
+ */
+export async function startTest(
+  request: Request,
+  workflowConfigId: string,
+  taskCount: number,
+): Promise<{ sessionId: string } | { error: string }> {
+  const apiKey = getApiKey(request);
+  if (!apiKey) {
+    return { error: 'API Key not found in cookie' };
+  }
+
+  const workflowConfig = getWorkflowById(workflowConfigId);
+  if (!workflowConfig) {
+    return { error: 'Workflow config not found' };
+  }
+
+  const characterImages = getImageFiles('characters');
+  const sceneImages = getImageFiles('scenes');
+
+  // 验证图片可用性
+  if (workflowConfig.characterNodes.length > 0 && characterImages.length === 0) {
+    return { error: 'No character images found in characters/ directory' };
+  }
+  if (workflowConfig.sceneNodes.length > 0 && sceneImages.length === 0) {
+    return { error: 'No scene images found in scenes/ directory' };
+  }
+
+  const sessionId = `test_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+  // 先创建 session 占位，任务状态为 PENDING
+  const tasks: TestTask[] = Array.from({ length: taskCount }, (_, i) => ({
+    id: `${sessionId}_task_${i}`,
+    taskId: null,
+    status: 'PENDING' as TaskStatus,
+    costTime: null,
+    error: null,
+    submittedAt: Date.now(),
+  }));
+
+  const session: TestSession = {
+    id: sessionId,
+    workflowConfig,
+    totalTasks: taskCount,
+    tasks,
+    status: 'RUNNING',
+    startedAt: Date.now(),
+    completedAt: null,
+  };
+
+  activeSessions.set(sessionId, session);
+
+  // 并行提交所有任务
+  const submitPromises = Array.from({ length: taskCount }, (_, i) =>
+    submitSingleTask(apiKey, workflowConfig, characterImages, sceneImages, i, sessionId)
+  );
+
+  // 不阻塞返回 sessionId，让任务在后台提交
+  Promise.all(submitPromises).then((results) => {
+    for (let i = 0; i < results.length; i++) {
+      session.tasks[i] = results[i];
+    }
+    // 启动轮询
+    startPolling(sessionId, apiKey);
+  }).catch(() => {
+    // 整体提交失败时标记所有 PENDING 任务为 FAILED
+    for (const task of session.tasks) {
+      if (task.status === 'PENDING') {
+        task.status = 'FAILED';
+        task.error = 'Submission error';
+      }
+    }
+    session.status = 'COMPLETED';
+    session.completedAt = Date.now();
+  });
+
+  return { sessionId };
+}
+
+/**
+ * 轮询任务状态
+ */
+function startPolling(sessionId: string, apiKey: string): void {
+  const pollInterval = setInterval(async () => {
+    const session = activeSessions.get(sessionId);
+    if (!session || session.status !== 'RUNNING') {
+      clearInterval(pollInterval);
+      pollingTimers.delete(sessionId);
+      return;
+    }
+
+    // 找出还在运行或排队的任务
+    const activeTasks = session.tasks.filter(
+      t => t.status === 'RUNNING' || t.status === 'QUEUED' || t.status === 'PENDING'
+    );
+
+    if (activeTasks.length === 0) {
+      // 所有任务完成
+      session.status = 'COMPLETED';
+      session.completedAt = Date.now();
+      clearInterval(pollInterval);
+      pollingTimers.delete(sessionId);
+      return;
+    }
+
+    // 并行查询所有活跃任务的状态
+    const statusPromises = activeTasks
+      .filter(t => t.taskId)
+      .map(async (task) => {
+        try {
+          const statusResult = await queryTaskStatus(apiKey, task.taskId!);
+          return { task, statusResult };
+        } catch {
+          return { task, statusResult: null };
+        }
+      });
+
+    const results = await Promise.all(statusPromises);
+
+    for (const { task, statusResult } of results) {
+      if (!statusResult) continue;
+
+      if (statusResult.status === 'SUCCESS') {
+        task.status = 'SUCCESS';
+        // 查询 V1 outputs 获取 taskCostTime
+        try {
+          const outputsResult = await queryTaskOutputs(apiKey, task.taskId!);
+          if (outputsResult.code === 0 && outputsResult.data?.length > 0) {
+            task.costTime = outputsResult.data[0].taskCostTime;
+          }
+        } catch {
+          // 忽略查询错误
+        }
+      } else if (statusResult.status === 'FAILED') {
+        task.status = 'FAILED';
+        task.error = statusResult.errorMessage || 'Task failed on server';
+      } else {
+        task.status = statusResult.status as TaskStatus;
+      }
+    }
+  }, 3000); // 每3秒轮询一次
+
+  pollingTimers.set(sessionId, pollInterval);
+}
+
+/**
+ * 获取测试状态
+ */
+export function getTestStatus(sessionId: string): TestSession | null {
+  return activeSessions.get(sessionId) || null;
+}
+
+/**
+ * 取消测试
+ */
+export async function cancelTest(
+  request: Request,
+  sessionId: string,
+): Promise<{ success: boolean } | { error: string }> {
+  const session = activeSessions.get(sessionId);
+  if (!session) {
+    return { error: 'Session not found' };
+  }
+
+  if (session.status !== 'RUNNING') {
+    return { error: 'Session is not running' };
+  }
+
+  const apiKey = getApiKey(request);
+  if (!apiKey) {
+    return { error: 'API Key not found' };
+  }
+
+  // 停止轮询
+  const timer = pollingTimers.get(sessionId);
+  if (timer) {
+    clearInterval(timer);
+    pollingTimers.delete(sessionId);
+  }
+
+  // 取消所有运行中的任务
+  const runningTasks = session.tasks.filter(
+    t => (t.status === 'RUNNING' || t.status === 'QUEUED') && t.taskId
+  );
+
+  await Promise.allSettled(
+    runningTasks.map(async (task) => {
+      try {
+        await cancelTask(apiKey, task.taskId!);
+        task.status = 'CANCELLED';
+      } catch {
+        // 忽略取消失败
+      }
+    })
+  );
+
+  // 标记所有 PENDING 任务为 CANCELLED
+  session.tasks
+    .filter(t => t.status === 'PENDING')
+    .forEach(t => { t.status = 'CANCELLED'; });
+
+  session.status = 'CANCELLED';
+  session.completedAt = Date.now();
+
+  return { success: true };
+}
+
+/**
+ * 清理过期的测试会话（保留最近1小时）
+ */
+export function cleanupSessions(): void {
+  const oneHourAgo = Date.now() - 3600000;
+  for (const [id, session] of activeSessions) {
+    if (session.completedAt && session.completedAt < oneHourAgo) {
+      activeSessions.delete(id);
+    }
+  }
+}

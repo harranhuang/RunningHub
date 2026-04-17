@@ -1,5 +1,9 @@
 # 项目上下文
 
+## 项目简介
+
+RunningHub 工作流性能测试工具 - 用于测试和对比 RunningHub ComfyUI 工作流的执行性能。单用户应用，无登录注册体系。
+
 ### 版本技术栈
 
 - **Framework**: Next.js 16 (App Router)
@@ -11,55 +15,81 @@
 ## 目录结构
 
 ```
+├── characters/             # 角色图目录（预上传，约100张）
+├── scenes/                 # 场景图目录（预上传，约100张）
+├── data/                   # 服务端持久化数据
+│   └── workflows.json      # 工作流配置存储
 ├── public/                 # 静态资源
 ├── scripts/                # 构建与启动脚本
-│   ├── build.sh            # 构建脚本
-│   ├── dev.sh              # 开发环境启动脚本
-│   ├── prepare.sh          # 预处理脚本
-│   └── start.sh            # 生产环境启动脚本
 ├── src/
-│   ├── app/                # 页面路由与布局
+│   ├── app/
+│   │   ├── page.tsx            # 首页 - 性能测试
+│   │   ├── settings/page.tsx   # 设置页 - 工作流配置
+│   │   ├── layout.tsx          # 全局布局
+│   │   └── api/                # API 路由
+│   │       ├── workflows/      # 工作流 CRUD
+│   │       ├── images/         # 图片列表查询
+│   │       ├── apikey/         # API Key 状态查询
+│   │       └── test/           # 测试执行/状态/取消
 │   ├── components/ui/      # Shadcn UI 组件库
 │   ├── hooks/              # 自定义 Hooks
-│   ├── lib/                # 工具库
-│   │   └── utils.ts        # 通用工具函数 (cn)
-│   └── server.ts           # 自定义服务端入口
-├── next.config.ts          # Next.js 配置
-├── package.json            # 项目依赖管理
-└── tsconfig.json           # TypeScript 配置
+│   ├── lib/
+│   │   ├── utils.ts            # 通用工具函数 (cn)
+│   │   ├── runninghub.ts       # RunningHub API 客户端封装
+│   │   ├── workflow-parser.ts  # 工作流节点解析器
+│   │   ├── workflow-store.ts   # 工作流配置持久化
+│   │   └── test-manager.ts    # 测试执行管理器
+│   └── server.ts
+├── next.config.ts
+├── package.json
+└── tsconfig.json
 ```
 
-- 项目文件（如 app 目录、pages 目录、components 等）默认初始化到 `src/` 目录下。
+## 核心业务逻辑
+
+### 工作流配置流程
+1. 用户在设置页输入 Workflow ID + API Key
+2. 后端调用 `getJsonApiFormat` API 获取工作流 API 格式 JSON
+3. `workflow-parser.ts` 解析 JSON，自动识别 LoadImage / CLIPTextEncode 节点
+4. 通过分析 KSampler 的 positive/negative 连接关系判断正向/负向提示词节点
+5. 用户为 LoadImage 节点分配"角色图"或"场景图"角色
+6. 配置保存到 `data/workflows.json`（服务端持久化）
+
+### 性能测试流程
+1. 用户选择工作流 + 输入并行数(1-100)
+2. 后端并行提交 N 个任务：
+   - 每个任务从 characters/ 或 scenes/ 随机选图上传到 RunningHub
+   - 上传返回的 fileName 填入 nodeInfoList 对应字段
+   - 正向提示词填入统一提示词，负向留空
+   - 调用 `createTask` API 提交
+3. 后端每 3 秒轮询 RunningHub 查询任务状态 (V2 query)
+4. SUCCESS 任务额外查询 V1 outputs 获取 taskCostTime
+5. 所有任务完成后计算性能统计：去最高最低取平均
+
+### API Key 管理
+- 存储在浏览器 Cookie 中（30天有效期）
+- 后端从请求 cookie 中读取 API Key 转发给 RunningHub
+- Cookie 清除后需重新输入
 
 ## 包管理规范
 
-**仅允许使用 pnpm** 作为包管理器，**严禁使用 npm 或 yarn**。
-**常用命令**：
-- 安装依赖：`pnpm add <package>`
-- 安装开发依赖：`pnpm add -D <package>`
-- 安装所有依赖：`pnpm install`
-- 移除依赖：`pnpm remove <package>`
+**仅允许使用 pnpm** 作为包管理器。
 
 ## 开发规范
 
 ### 编码规范
-
-- 默认按 TypeScript `strict` 心智写代码；优先复用当前作用域已声明的变量、函数、类型和导入，禁止引用未声明标识符或拼错变量名。
-- 禁止隐式 `any` 和 `as any`；函数参数、返回值、解构项、事件对象、`catch` 错误在使用前应有明确类型或先完成类型收窄，并清理未使用的变量和导入。
-
-### next.config 配置规范
-
-- 配置的路径不要写死绝对路径，必须使用 path.resolve(__dirname, ...)、import.meta.dirname 或 process.cwd() 动态拼接。
+- TypeScript strict 模式
+- 禁止隐式 any
+- 禁止 require() 导入（使用 ES Module import）
 
 ### Hydration 问题防范
+- 严禁在 JSX 渲染逻辑中直接使用 typeof window、Date.now()、Math.random()
+- 必须使用 'use client' + useEffect + useState 处理客户端动态内容
 
-1. 严禁在 JSX 渲染逻辑中直接使用 typeof window、Date.now()、Math.random() 等动态数据。**必须使用 'use client' 并配合 useEffect + useState 确保动态内容仅在客户端挂载后渲染**；同时严禁非法 HTML 嵌套（如 <p> 嵌套 <div>）。
-2. **禁止使用 head 标签**，优先使用 metadata，详见文档：https://nextjs.org/docs/app/api-reference/functions/generate-metadata
-   1. 三方 CSS、字体等资源可在 `globals.css` 中顶部通过 `@import` 引入或使用 next/font
-   2. preload, preconnect, dns-prefetch 通过 ReactDOM 的 preload、preconnect、dns-prefetch 方法引入
-   3. json-ld 可阅读 https://nextjs.org/docs/app/guides/json-ld
+### next.config 配置规范
+- 路径不写死绝对路径，使用 path.resolve / import.meta.dirname / process.cwd() 动态拼接
 
-## UI 设计与组件规范 (UI & Styling Standards)
-
-- 模板默认预装核心组件库 `shadcn/ui`，位于`src/components/ui/`目录下
-- Next.js 项目**必须默认**采用 shadcn/ui 组件、风格和规范，**除非用户指定用其他的组件和规范。**
+## UI 设计与组件规范
+- 使用 shadcn/ui 组件、风格和规范
+- 颜色使用语义化变量（bg-background, text-foreground 等）
+- 禁止硬编码 Hex/RGB 颜色或 Tailwind 原生色盘
