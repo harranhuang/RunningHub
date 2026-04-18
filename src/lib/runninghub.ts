@@ -67,6 +67,35 @@ export interface WorkflowJsonResponse {
   };
 }
 
+class RunningHubApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'RunningHubApiError';
+    this.status = status;
+  }
+}
+
+/**
+ * 安全解析 JSON 响应，非 2xx 状态码抛出错误
+ */
+async function safeJsonFetch<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    throw new RunningHubApiError(
+      `RunningHub API 请求失败: HTTP ${res.status} ${res.statusText}`,
+      res.status
+    );
+  }
+  try {
+    return await res.json() as T;
+  } catch {
+    throw new RunningHubApiError(
+      `RunningHub API 返回非 JSON 响应: HTTP ${res.status}`,
+      res.status
+    );
+  }
+}
+
 /**
  * 发起 ComfyUI 任务（高级模式，带 nodeInfoList）
  */
@@ -88,7 +117,7 @@ export async function createTask(
       instanceType: 'Plus',
     }),
   });
-  return res.json();
+  return safeJsonFetch<TaskCreateResponse>(res);
 }
 
 /**
@@ -106,7 +135,7 @@ export async function queryTaskStatus(
     },
     body: JSON.stringify({ taskId }),
   });
-  return res.json();
+  return safeJsonFetch<TaskQueryV2Response>(res);
 }
 
 /**
@@ -127,7 +156,7 @@ export async function queryTaskOutputs(
       taskId,
     }),
   });
-  return res.json();
+  return safeJsonFetch<TaskOutputsResponse>(res);
 }
 
 /**
@@ -152,7 +181,7 @@ export async function uploadFile(
     },
     body: formData,
   });
-  return res.json();
+  return safeJsonFetch<UploadResponse>(res);
 }
 
 /**
@@ -173,7 +202,7 @@ export async function cancelTask(
       taskId,
     }),
   });
-  return res.json();
+  return safeJsonFetch<{ code: number; msg: string; data: null }>(res);
 }
 
 /**
@@ -194,5 +223,5 @@ export async function getWorkflowJson(
       workflowId,
     }),
   });
-  return res.json();
+  return safeJsonFetch<WorkflowJsonResponse>(res);
 }

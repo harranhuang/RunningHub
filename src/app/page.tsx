@@ -158,6 +158,7 @@ export default function HomePage() {
 
     setError(null);
     setTestStatus(null);
+    setSessionId(null);
     setIsTesting(true);
 
     try {
@@ -290,8 +291,22 @@ export default function HomePage() {
                 max={100}
                 value={taskCount}
                 onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (val >= 1 && val <= 100) setTaskCount(e.target.value);
+                  const val = e.target.value;
+                  // 允许清空和输入，在提交时再做范围校验
+                  if (val === '' || val === '-') {
+                    setTaskCount(val);
+                  } else {
+                    const num = Number(val);
+                    if (!isNaN(num)) {
+                      setTaskCount(val);
+                    }
+                  }
+                }}
+                onBlur={() => {
+                  // 失去焦点时，确保值在 1-100 范围内
+                  const num = Number(taskCount);
+                  if (isNaN(num) || num < 1) setTaskCount('1');
+                  else if (num > 100) setTaskCount('100');
                 }}
                 disabled={isTesting}
               />
@@ -391,7 +406,7 @@ export default function HomePage() {
                       {getStatusBadge(task.status)}
                       {task.costTime !== null && (
                         <span className="text-xs text-muted-foreground w-20 text-right">
-                          {task.costTime.toFixed(2)}s
+                          {Number(task.costTime).toFixed(2)}s
                         </span>
                       )}
                       {task.error && (
@@ -422,17 +437,17 @@ export default function HomePage() {
                 <div className="grid grid-cols-3 gap-6">
                   <div className="text-center p-4 rounded-lg border border-border">
                     <ArrowDown className="h-5 w-5 mx-auto mb-2 text-muted-foreground" />
-                    <div className="text-2xl font-bold">{testStatus.performanceStats.minTime.toFixed(2)}s</div>
+                    <div className="text-2xl font-bold">{Number(testStatus.performanceStats.minTime).toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">最短耗时</div>
                   </div>
                   <div className="text-center p-4 rounded-lg border-2 border-primary">
                     <Timer className="h-5 w-5 mx-auto mb-2 text-primary" />
-                    <div className="text-2xl font-bold text-primary">{testStatus.performanceStats.avgTime.toFixed(2)}s</div>
+                    <div className="text-2xl font-bold text-primary">{Number(testStatus.performanceStats.avgTime).toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">平均耗时 (去极值)</div>
                   </div>
                   <div className="text-center p-4 rounded-lg border border-border">
                     <ArrowUp className="h-5 w-5 mx-auto mb-2 text-muted-foreground" />
-                    <div className="text-2xl font-bold">{testStatus.performanceStats.maxTime.toFixed(2)}s</div>
+                    <div className="text-2xl font-bold">{Number(testStatus.performanceStats.maxTime).toFixed(2)}s</div>
                     <div className="text-xs text-muted-foreground mt-1">最长耗时</div>
                   </div>
                 </div>

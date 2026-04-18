@@ -131,14 +131,16 @@ export default function SettingsPage() {
 
   // 解析工作流节点
   const parseWorkflow = async () => {
-    if (!apiKey.trim() || !newWorkflowId.trim()) return;
+    if (!newWorkflowId.trim()) return;
+    // 需要输入框中有 API Key，或已保存过 API Key
+    if (!apiKey.trim() && !apiKeySaved) return;
     setIsParsing(true);
     try {
       const res = await fetch('/api/workflows/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiKey: apiKey.trim(),
+          apiKey: apiKey.trim() || undefined, // 空则让服务端回退读取已存储的 key
           workflowId: newWorkflowId.trim(),
         }),
       });
@@ -248,7 +250,7 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">RunningHub API Key</CardTitle>
           <CardDescription className="text-xs">
-            API Key 存储在浏览器 Cookie 中，清除 Cookie 后需重新输入
+            API Key 安全存储在服务端，重启服务后仍可使用
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -417,7 +419,7 @@ export default function SettingsPage() {
                   </div>
                   <Button
                     onClick={parseWorkflow}
-                    disabled={!newName.trim() || !newWorkflowId.trim() || !apiKey.trim() || isParsing}
+                    disabled={!newName.trim() || !newWorkflowId.trim() || (!apiKey.trim() && !apiKeySaved) || isParsing}
                     size="sm"
                   >
                     {isParsing ? (
@@ -431,7 +433,7 @@ export default function SettingsPage() {
                       </>
                     )}
                   </Button>
-                  {!apiKey.trim() && (
+                  {!apiKey.trim() && !apiKeySaved && (
                     <p className="text-xs text-destructive">请先在顶部输入并保存 API Key</p>
                   )}
                 </div>

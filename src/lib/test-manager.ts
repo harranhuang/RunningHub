@@ -207,6 +207,29 @@ async function submitSingleTask(
 
     await Promise.all([...charUploadPromises, ...sceneUploadPromises]);
 
+    // 检查必须的图片是否全部上传成功
+    const missingCharNodes = workflowConfig.characterNodes.filter(
+      node => !characterFileNames.has(node.nodeId)
+    );
+    const missingSceneNodes = workflowConfig.sceneNodes.filter(
+      node => !sceneFileNames.has(node.nodeId)
+    );
+
+    if (missingCharNodes.length > 0 || missingSceneNodes.length > 0) {
+      const missing = [
+        ...missingCharNodes.map(n => `角色图节点 ${n.nodeId}`),
+        ...missingSceneNodes.map(n => `场景图节点 ${n.nodeId}`),
+      ].join(', ');
+      return {
+        id: taskId_local,
+        taskId: null,
+        status: 'FAILED',
+        costTime: null,
+        error: `图片上传失败，无法提交: ${missing}`,
+        submittedAt: Date.now(),
+      };
+    }
+
     // 构建 nodeInfoList
     const nodeInfoList = buildNodeInfoList(workflowConfig, characterFileNames, sceneFileNames);
 
@@ -276,6 +299,9 @@ export async function startTest(
     return { error: 'No scene images found in scenes/ directory' };
   }
 
+  // 清理过期会话
+  cleanupSessions();
+
   const sessionId = `test_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
   // 先创建 session 占位，任务状态为 PENDING
@@ -307,13 +333,17 @@ export async function startTest(
 
   // 不阻塞返回 sessionId，让任务在后台提交
   Promise.all(submitPromises).then((results) => {
+    // 如果会话已被取消，不再更新任务或启动轮询
+    if (session.status !== 'RUNNING') return;
+
     for (let i = 0; i < results.length; i++) {
       session.tasks[i] = results[i];
     }
     // 启动轮询
     startPolling(sessionId, apiKey);
   }).catch(() => {
-    // 整体提交失败时标记所有 PENDING 任务为 FAILED
+    // 整体提交失败时标记所有 PENDING 任务为 FAILED（仅当会话仍在运行时）
+    if (session.status !== 'RUNNING') return;
     for (const task of session.tasks) {
       if (task.status === 'PENDING') {
         task.status = 'FAILED';
@@ -376,9 +406,12 @@ function startPolling(sessionId: string, apiKey: string): void {
         try {
           const outputsResult = await queryTaskOutputs(apiKey, task.taskId!);
           if (outputsResult.code === 0 && outputsResult.data?.length > 0) {
-            console.log(`[DEBUG] taskCostTime raw value: ${outputsResult.data[0].taskCostTime} (type: ${typeof outputsResult.data[0].taskCostTime})`);
-            // taskCostTime 单位是秒，直接使用
-            task.costTime = outputsResult.data[0].taskCostTime;
+            // taskCostTime 单位是秒，确保为有效数字
+            const rawCostTime = outputsResult.data[0].taskCostTime;
+            const costTime = typeof rawCostTime === 'number' ? rawCostTime : Number(rawCostTime);
+            if (costTime > 0 && Number.isFinite(costTime)) {
+              task.costTime = costTime;
+            }
           }
         } catch {
           // 忽略查询错误
@@ -441,16 +474,17 @@ export async function cancelTest(
     runningTasks.map(async (task) => {
       try {
         await cancelTask(apiKey, task.taskId!);
-        task.status = 'CANCELLED';
       } catch {
-        // 忽略取消失败
+        // 忽略取消失败（任务可能已完成）
       }
+      // 无论取消请求是否成功，都标记为 CANCELLED（用户意图是取消测试）
+      task.status = 'CANCELLED';
     })
   );
 
   // 标记所有 PENDING 任务为 CANCELLED
   session.tasks
-    .filter(t => t.status === 'PENDING')
+    .filter(t => t.status === 'PENDING' || t.status === 'RUNNING' || t.status === 'QUEUED')
     .forEach(t => { t.status = 'CANCELLED'; });
 
   session.status = 'CANCELLED';

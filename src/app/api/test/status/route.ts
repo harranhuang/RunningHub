@@ -14,17 +14,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
 
-  // 计算性能统计
-  const successTasks = session.tasks.filter(t => t.status === 'SUCCESS' && t.costTime !== null);
+  // 统计各类任务数量
+  const allSuccessTasks = session.tasks.filter(t => t.status === 'SUCCESS');
   const failedTasks = session.tasks.filter(t => t.status === 'FAILED');
   const runningTasks = session.tasks.filter(t => t.status === 'RUNNING' || t.status === 'QUEUED' || t.status === 'PENDING');
   const completedTasks = session.tasks.filter(t => t.status === 'SUCCESS' || t.status === 'FAILED' || t.status === 'CANCELLED');
 
+  // 性能统计仅使用有效 costTime (>0 且有限) 的成功任务
+  const validCostTimeTasks = allSuccessTasks.filter(t => t.costTime !== null && t.costTime > 0 && Number.isFinite(t.costTime));
+
   let performanceStats = null;
 
-  // 仅当所有任务完成且至少有3个成功任务时才计算性能
-  if (session.status !== 'RUNNING' && successTasks.length >= 3) {
-    const costTimes = successTasks.map(t => t.costTime!);
+  // 仅当所有任务完成且至少有3个有效耗时数据时才计算性能
+  if (session.status !== 'RUNNING' && validCostTimeTasks.length >= 3) {
+    const costTimes = validCostTimeTasks.map(t => t.costTime!);
     const sorted = [...costTimes].sort((a, b) => a - b);
     const maxTime = sorted[sorted.length - 1];
     const minTime = sorted[0];
@@ -37,19 +40,19 @@ export async function GET(request: NextRequest) {
       maxTime,
       minTime,
       avgTime: Math.round(avgTime * 100) / 100,
-      successCount: successTasks.length,
+      successCount: validCostTimeTasks.length,
       failedCount: failedTasks.length,
     };
-  } else if (session.status !== 'RUNNING' && successTasks.length > 0 && successTasks.length < 3) {
-    // 成功任务少于3个，无法去掉最高最低
-    const costTimes = successTasks.map(t => t.costTime!);
+  } else if (session.status !== 'RUNNING' && validCostTimeTasks.length > 0 && validCostTimeTasks.length < 3) {
+    // 有效耗时数据少于3个，无法去掉最高最低
+    const costTimes = validCostTimeTasks.map(t => t.costTime!);
     performanceStats = {
       maxTime: Math.max(...costTimes),
       minTime: Math.min(...costTimes),
       avgTime: Math.round(costTimes.reduce((a, b) => a + b, 0) / costTimes.length * 100) / 100,
-      successCount: successTasks.length,
+      successCount: validCostTimeTasks.length,
       failedCount: failedTasks.length,
-      note: '成功任务少于3个，未去掉最高最低值',
+      note: '有效耗时数据少于3个，未去掉最高最低值',
     };
   }
 
@@ -60,7 +63,7 @@ export async function GET(request: NextRequest) {
     runningCount: runningTasks.length,
     failedCount: failedTasks.length,
     completedCount: completedTasks.length,
-    successCount: successTasks.length,
+    successCount: allSuccessTasks.length,
     tasks: session.tasks.map(t => ({
       id: t.id,
       taskId: t.taskId,

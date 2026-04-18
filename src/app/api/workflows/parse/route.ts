@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getWorkflowJson } from '@/lib/runninghub';
 import { parseWorkflowJson } from '@/lib/workflow-parser';
+import { getApiKey as getStoredApiKey } from '@/lib/apikey-store';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { apiKey, workflowId } = body;
+  const { apiKey: bodyApiKey, workflowId } = body;
 
-  if (!apiKey || !workflowId) {
-    return NextResponse.json({ error: 'apiKey and workflowId are required' }, { status: 400 });
+  if (!workflowId) {
+    return NextResponse.json({ error: 'workflowId is required' }, { status: 400 });
+  }
+
+  // API Key 优先使用请求体传入的，否则回退到服务端存储
+  const apiKey = bodyApiKey || getStoredApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ error: 'apiKey is required. Please save your API Key first.' }, { status: 400 });
   }
 
   try {

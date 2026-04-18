@@ -18,7 +18,8 @@ RunningHub 工作流性能测试工具 - 用于测试和对比 RunningHub ComfyU
 ├── characters/             # 角色图目录（预上传，约100张）
 ├── scenes/                 # 场景图目录（预上传，约100张）
 ├── data/                   # 服务端持久化数据
-│   └── workflows.json      # 工作流配置存储
+│   ├── workflows.json      # 工作流配置存储
+│   └── apikey.json         # API Key 存储
 ├── public/                 # 静态资源
 ├── scripts/                # 构建与启动脚本
 ├── src/
@@ -35,7 +36,8 @@ RunningHub 工作流性能测试工具 - 用于测试和对比 RunningHub ComfyU
 │   ├── hooks/              # 自定义 Hooks
 │   ├── lib/
 │   │   ├── utils.ts            # 通用工具函数 (cn)
-│   │   ├── runninghub.ts       # RunningHub API 客户端封装
+│   │   ├── runninghub.ts       # RunningHub API 客户端封装（含响应状态检查）
+│   │   ├── apikey-store.ts     # API Key 服务端文件存储
 │   │   ├── workflow-parser.ts  # 工作流节点解析器
 │   │   ├── workflow-store.ts   # 工作流配置持久化
 │   │   └── test-manager.ts    # 测试执行管理器
@@ -67,9 +69,9 @@ RunningHub 工作流性能测试工具 - 用于测试和对比 RunningHub ComfyU
 5. 所有任务完成后计算性能统计：去最高最低取平均
 
 ### API Key 管理
-- 存储在浏览器 Cookie 中（30天有效期）
-- 后端从请求 cookie 中读取 API Key 转发给 RunningHub
-- Cookie 清除后需重新输入
+- 存储在服务端文件 `data/apikey.json` 中（通过 `apikey-store.ts` 管理）
+- 前端通过 `/api/apikey` 端点读写，不再依赖浏览器 Cookie
+- 解析工作流时，若前端未传 API Key，后端自动回退读取服务端已存储的 Key
 
 ## 包管理规范
 
