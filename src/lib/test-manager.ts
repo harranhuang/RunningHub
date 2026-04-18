@@ -3,7 +3,7 @@
  * 管理并行任务的生命周期：提交、轮询、取消、统计
  */
 
-import { createTask, queryTaskStatus, queryTaskOutputs, uploadFile, cancelTask } from '@/lib/runninghub';
+import { createTask, queryTaskStatus, queryTaskOutputs, uploadFile, cancelTask, getWorkflowJson } from '@/lib/runninghub';
 import { getWorkflowById, type WorkflowConfig } from '@/lib/workflow-store';
 import { getApiKey as getStoredApiKey } from '@/lib/apikey-store';
 import { readFileSync, readdirSync } from 'fs';
@@ -62,11 +62,13 @@ function resolveApiKey(request: Request, bodyApiKey?: string): string | null {
 
 /**
  * 从本地目录读取图片并上传到 RunningHub
+ * 返回上传后的 fileName，失败时返回 null 并将错误原因写入 errorOut
  */
 async function uploadLocalImage(
   apiKey: string,
   directory: string,
-  fileName: string
+  fileName: string,
+  errorOut?: { message: string }
 ): Promise<string | null> {
   const filePath = join(process.cwd(), directory, fileName);
   try {
@@ -85,10 +87,14 @@ async function uploadLocalImage(
     if (result.code === 0) {
       return result.data.fileName;
     }
-    console.error(`Upload failed for ${fileName}:`, result.msg);
+    const errMsg = result.msg || 'Unknown upload error';
+    console.error(`Upload failed for ${fileName}:`, errMsg);
+    if (errorOut) errorOut.message = errMsg;
     return null;
   } catch (error) {
-    console.error(`Error uploading ${fileName}:`, error);
+    const errMsg = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`Error uploading ${fileName}:`, errMsg);
+    if (errorOut) errorOut.message = errMsg;
     return null;
   }
 }
@@ -189,12 +195,13 @@ async function submitSingleTask(
     // 为每个图片节点上传随机图片（并行上传）
     const characterFileNames = new Map<string, string>();
     const sceneFileNames = new Map<string, string>();
+    const firstUploadError: { message: string } = { message: '' };
 
     // 并行上传角色图
     const charUploadPromises = workflowConfig.characterNodes.map(async (node) => {
       const randomChar = pickRandomImage(characterImages);
       if (randomChar) {
-        const uploaded = await uploadLocalImage(apiKey, 'characters', randomChar);
+        const uploaded = await uploadLocalImage(apiKey, 'characters', randomChar, firstUploadError);
         if (uploaded) {
           characterFileNames.set(node.nodeId, uploaded);
         }
@@ -205,7 +212,7 @@ async function submitSingleTask(
     const sceneUploadPromises = workflowConfig.sceneNodes.map(async (node) => {
       const randomScene = pickRandomImage(sceneImages);
       if (randomScene) {
-        const uploaded = await uploadLocalImage(apiKey, 'scenes', randomScene);
+        const uploaded = await uploadLocalImage(apiKey, 'scenes', randomScene, firstUploadError);
         if (uploaded) {
           sceneFileNames.set(node.nodeId, uploaded);
         }
@@ -227,12 +234,14 @@ async function submitSingleTask(
         ...missingCharNodes.map(n => `角色图节点 ${n.nodeId}`),
         ...missingSceneNodes.map(n => `场景图节点 ${n.nodeId}`),
       ].join(', ');
+      // 附加上传失败的根因（如 API Key 无效），帮助用户定位问题
+      const rootCause = firstUploadError.message ? ` (${firstUploadError.message})` : '';
       return {
         id: taskId_local,
         taskId: null,
         status: 'FAILED',
         costTime: null,
-        error: `图片上传失败，无法提交: ${missing}`,
+        error: `图片上传失败，无法提交: ${missing}${rootCause}`,
         submittedAt: Date.now(),
       };
     }
@@ -293,6 +302,17 @@ export async function startTest(
   const workflowConfig = getWorkflowById(workflowConfigId);
   if (!workflowConfig) {
     return { error: 'Workflow config not found' };
+  }
+
+  // 验证 API Key 有效性：用 getWorkflowJson 做轻量验证
+  try {
+    const verifyResult = await getWorkflowJson(apiKey, workflowConfig.workflowId);
+    if (verifyResult.code !== 0) {
+      return { error: `API Key 验证失败: ${verifyResult.msg || '无效的 API Key'}，请在设置页面重新配置` };
+    }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    return { error: `API Key 验证请求失败: ${msg}，请检查网络连接` };
   }
 
   const characterImages = getImageFiles('characters');
