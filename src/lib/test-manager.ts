@@ -16,7 +16,7 @@ export interface TestTask {
   id: string; // 本地生成的 ID
   taskId: string | null; // RunningHub 返回的 taskId
   status: TaskStatus;
-  costTime: number | null; // taskCostTime 转换为秒（API 返回毫秒），仅 SUCCESS 时有值
+  costTime: number | null; // taskCostTime (秒)，仅 SUCCESS 时有值
   error: string | null;
   submittedAt: number; // timestamp
 }
@@ -376,7 +376,9 @@ function startPolling(sessionId: string, apiKey: string): void {
         try {
           const outputsResult = await queryTaskOutputs(apiKey, task.taskId!);
           if (outputsResult.code === 0 && outputsResult.data?.length > 0) {
-            task.costTime = outputsResult.data[0].taskCostTime / 1000;
+            console.log(`[DEBUG] taskCostTime raw value: ${outputsResult.data[0].taskCostTime} (type: ${typeof outputsResult.data[0].taskCostTime})`);
+            // taskCostTime 单位是秒，直接使用
+            task.costTime = outputsResult.data[0].taskCostTime;
           }
         } catch {
           // 忽略查询错误
