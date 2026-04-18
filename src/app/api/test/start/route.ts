@@ -10,8 +10,8 @@ export async function POST(request: NextRequest) {
   }
 
   const count = Number(taskCount);
-  if (isNaN(count) || count < 1 || count > 100) {
-    return NextResponse.json({ error: 'taskCount must be between 1 and 100' }, { status: 400 });
+  if (isNaN(count) || !Number.isInteger(count) || count < 1 || count > 100) {
+    return NextResponse.json({ error: 'taskCount must be an integer between 1 and 100' }, { status: 400 });
   }
 
   const result = await startTest(request, workflowConfigId, count, bodyApiKey);

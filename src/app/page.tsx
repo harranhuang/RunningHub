@@ -140,7 +140,7 @@ export default function HomePage() {
           setError('状态查询失败，请检查网络');
           setIsTesting(false);
         }
-      }, 2000);
+      }, 3000);
     }
 
     return () => {

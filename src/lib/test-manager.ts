@@ -426,6 +426,9 @@ function startPolling(sessionId: string, apiKey: string): void {
       } else if (statusResult.status === 'FAILED') {
         task.status = 'FAILED';
         task.error = statusResult.errorMessage || 'Task failed on server';
+      } else if (statusResult.status === 'CREATE') {
+        // RunningHub CREATE 状态表示任务已创建但尚未开始运行，映射为 PENDING
+        task.status = 'PENDING';
       } else {
         task.status = statusResult.status as TaskStatus;
       }
@@ -465,6 +468,11 @@ export async function cancelTest(
     return { error: 'API Key not found' };
   }
 
+  // 立即将 session 标记为 CANCELLED，防止 Promise.all(submitPromises).then 回调
+  // 在 await 让出事件循环时启动新的轮询
+  session.status = 'CANCELLED';
+  session.completedAt = Date.now();
+
   // 停止轮询
   const timer = pollingTimers.get(sessionId);
   if (timer) {
@@ -494,9 +502,6 @@ export async function cancelTest(
     .filter(t => t.status === 'PENDING' || t.status === 'RUNNING' || t.status === 'QUEUED')
     .forEach(t => { t.status = 'CANCELLED'; });
 
-  session.status = 'CANCELLED';
-  session.completedAt = Date.now();
-
   return { success: true };
 }
 
@@ -506,7 +511,19 @@ export async function cancelTest(
 export function cleanupSessions(): void {
   const oneHourAgo = Date.now() - 3600000;
   for (const [id, session] of activeSessions) {
+    // 清理已完成的过期会话
     if (session.completedAt && session.completedAt < oneHourAgo) {
+      activeSessions.delete(id);
+    }
+    // 清理卡住的 RUNNING 会话（启动超过1小时仍未完成）
+    if (!session.completedAt && session.startedAt < oneHourAgo) {
+      const timer = pollingTimers.get(id);
+      if (timer) {
+        clearInterval(timer);
+        pollingTimers.delete(id);
+      }
+      session.status = 'COMPLETED';
+      session.completedAt = Date.now();
       activeSessions.delete(id);
     }
   }

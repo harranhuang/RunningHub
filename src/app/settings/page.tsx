@@ -184,6 +184,12 @@ export default function SettingsPage() {
       return;
     }
 
+    // 校验图片节点角色分配：如果有图片节点但全部未分配，提示用户
+    if (parsedImageNodes.length > 0 && parsedImageNodes.every(n => imageNodeRoles[n.nodeId] === 'none')) {
+      alert('存在图片输入节点但未分配角色，请至少为一个图片节点分配"角色图"或"场景图"');
+      return;
+    }
+
     const characterNodes: CharacterNodeConfig[] = [];
     const sceneNodes: SceneNodeConfig[] = [];
 
@@ -205,7 +211,11 @@ export default function SettingsPage() {
         prompt: newPrompt,
         characterNodes,
         sceneNodes,
-        textNodes: parsedTextNodes,
+        textNodes: parsedTextNodes.map(n => ({
+        nodeId: n.nodeId,
+        fieldName: n.textFieldName,
+        promptType: n.promptType,
+      })),
       }),
     });
 
