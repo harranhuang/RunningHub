@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
     failedCount: failedTasks.length,
     completedCount: completedTasks.length,
     successCount: allSuccessTasks.length,
+    instanceType: session.instanceType,
     tasks: session.tasks.map(t => ({
       id: t.id,
       taskId: t.taskId,

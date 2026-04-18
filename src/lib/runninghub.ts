@@ -102,20 +102,26 @@ async function safeJsonFetch<T>(res: Response): Promise<T> {
 export async function createTask(
   apiKey: string,
   workflowId: string,
-  nodeInfoList: NodeInfo[]
+  nodeInfoList: NodeInfo[],
+  instanceType?: string
 ): Promise<TaskCreateResponse> {
+  const body: Record<string, unknown> = {
+    apiKey,
+    workflowId,
+    nodeInfoList,
+  };
+  // 仅当指定了 instanceType 时才传入（如 "plus" 表示 48G 显存）
+  // 不传则默认使用 Standard 模式（24G 显存）
+  if (instanceType) {
+    body.instanceType = instanceType;
+  }
   const res = await fetch(`${RUNNINGHUB_BASE}/task/openapi/create`, {
     method: 'POST',
     headers: {
       'Host': 'www.runninghub.cn',
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      apiKey,
-      workflowId,
-      nodeInfoList,
-      instanceType: 'Plus',
-    }),
+    body: JSON.stringify(body),
   });
   return safeJsonFetch<TaskCreateResponse>(res);
 }

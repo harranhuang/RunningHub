@@ -71,6 +71,7 @@ interface TestStatus {
   failedCount: number;
   completedCount: number;
   successCount: number;
+  instanceType: string;
   tasks: TaskInfo[];
   performanceStats: PerformanceStats | null;
   workflowConfig: {
@@ -84,6 +85,7 @@ export default function HomePage() {
   const [workflows, setWorkflows] = useState<WorkflowConfig[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
   const [taskCount, setTaskCount] = useState<string>('5');
+  const [instanceType, setInstanceType] = useState<string>('plus');
   const [isTesting, setIsTesting] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [testStatus, setTestStatus] = useState<TestStatus | null>(null);
@@ -168,6 +170,7 @@ export default function HomePage() {
         body: JSON.stringify({
           workflowConfigId: selectedWorkflowId,
           taskCount: count,
+          instanceType: instanceType || undefined,
         }),
       });
 
@@ -310,6 +313,22 @@ export default function HomePage() {
                 }}
                 disabled={isTesting}
               />
+            </div>
+            <div className="space-y-2 w-36">
+              <Label className="text-xs">实例类型</Label>
+              <Select
+                value={instanceType}
+                onValueChange={setInstanceType}
+                disabled={isTesting}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="plus">Plus (48G显存)</SelectItem>
+                  <SelectItem value="standard">Standard (24G显存)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {!isTesting ? (
               <Button
@@ -458,7 +477,7 @@ export default function HomePage() {
                 )}
                 <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
                   <span>成功: {testStatus.performanceStats.successCount} | 失败: {testStatus.performanceStats.failedCount}</span>
-                  <span>工作流: {testStatus.workflowConfig.name}</span>
+                  <span>工作流: {testStatus.workflowConfig.name} | 实例: {testStatus.instanceType === 'plus' ? 'Plus (48G)' : 'Standard (24G)'}</span>
                 </div>
               </CardContent>
             </Card>

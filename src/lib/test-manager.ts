@@ -27,6 +27,7 @@ export interface TestSession {
   totalTasks: number;
   tasks: TestTask[];
   status: 'RUNNING' | 'COMPLETED' | 'CANCELLED';
+  instanceType: string; // 'plus' | 'standard'
   startedAt: number;
   completedAt: number | null;
 }
@@ -188,6 +189,7 @@ async function submitSingleTask(
   sceneImages: string[],
   taskIndex: number,
   sessionId: string,
+  instanceType?: string,
 ): Promise<TestTask> {
   const taskId_local = `${sessionId}_task_${taskIndex}`;
 
@@ -250,7 +252,7 @@ async function submitSingleTask(
     const nodeInfoList = buildNodeInfoList(workflowConfig, characterFileNames, sceneFileNames);
 
     // 提交任务
-    const result = await createTask(apiKey, workflowConfig.workflowId, nodeInfoList);
+    const result = await createTask(apiKey, workflowConfig.workflowId, nodeInfoList, instanceType);
 
     if (result.code === 0 && result.data?.taskId) {
       return {
@@ -292,6 +294,7 @@ export async function startTest(
   workflowConfigId: string,
   taskCount: number,
   bodyApiKey?: string,
+  instanceType?: string,
 ): Promise<{ sessionId: string } | { error: string }> {
   // 从服务端存储 / Cookie / body 获取 API Key
   const apiKey = resolveApiKey(request, bodyApiKey);
@@ -347,6 +350,7 @@ export async function startTest(
     totalTasks: taskCount,
     tasks,
     status: 'RUNNING',
+    instanceType: instanceType || 'standard',
     startedAt: Date.now(),
     completedAt: null,
   };
@@ -355,7 +359,7 @@ export async function startTest(
 
   // 并行提交所有任务
   const submitPromises = Array.from({ length: taskCount }, (_, i) =>
-    submitSingleTask(apiKey, workflowConfig, characterImages, sceneImages, i, sessionId)
+    submitSingleTask(apiKey, workflowConfig, characterImages, sceneImages, i, sessionId, instanceType)
   );
 
   // 不阻塞返回 sessionId，让任务在后台提交
