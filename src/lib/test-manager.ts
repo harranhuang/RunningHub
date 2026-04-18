@@ -31,10 +31,17 @@ export interface TestSession {
   completedAt: number | null;
 }
 
-// 内存中的活跃测试会话
-const activeSessions = new Map<string, TestSession>();
-// 轮询定时器
-const pollingTimers = new Map<string, NodeJS.Timeout>();
+// 内存中的活跃测试会话 — 挂到 globalThis 上防止 HMR 重载时丢失
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _global = globalThis as any;
+if (!_global.__testSessions) {
+  _global.__testSessions = new Map<string, TestSession>();
+}
+if (!_global.__testPollingTimers) {
+  _global.__testPollingTimers = new Map<string, NodeJS.Timeout>();
+}
+const activeSessions: Map<string, TestSession> = _global.__testSessions;
+const pollingTimers: Map<string, NodeJS.Timeout> = _global.__testPollingTimers;
 
 /**
  * 获取 API Key：优先从服务端存储读取，回退从 Cookie 读取
@@ -78,7 +85,7 @@ async function uploadLocalImage(
     if (result.code === 0) {
       return result.data.fileName;
     }
-    console.error(`Upload failed for ${fileName}:`, result.message);
+    console.error(`Upload failed for ${fileName}:`, result.msg);
     return null;
   } catch (error) {
     console.error(`Error uploading ${fileName}:`, error);

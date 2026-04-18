@@ -50,7 +50,7 @@ export interface TaskQueryV2Response {
 
 export interface UploadResponse {
   code: number;
-  message: string;
+  msg: string;
   data: {
     type: string;
     download_url: string;
