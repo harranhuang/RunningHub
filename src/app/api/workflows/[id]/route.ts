@@ -6,7 +6,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const deleted = deleteWorkflow(id);
+  const deleted = await deleteWorkflow(id);
   if (!deleted) {
     return NextResponse.json({ error: 'Workflow not found' }, { status: 404 });
   }

@@ -38,6 +38,7 @@ interface WorkflowStore {
 }
 
 const CONFIG_PATH = join(process.cwd(), 'data', 'workflows.json');
+let writeQueue: Promise<void> = Promise.resolve();
 
 function ensureDataDir(): void {
   const dir = join(process.cwd(), 'data');
@@ -72,26 +73,38 @@ export function getWorkflowById(id: string): WorkflowConfig | undefined {
   return readStore().workflows.find(w => w.id === id);
 }
 
-export function addWorkflow(config: WorkflowConfig): void {
-  const store = readStore();
-  store.workflows.push(config);
-  writeStore(store);
+function enqueueWrite<T>(operation: () => T): Promise<T> {
+  const run = writeQueue.then(() => operation());
+  writeQueue = run.then(() => undefined, () => undefined);
+  return run;
 }
 
-export function deleteWorkflow(id: string): boolean {
-  const store = readStore();
-  const index = store.workflows.findIndex(w => w.id === id);
-  if (index === -1) return false;
-  store.workflows.splice(index, 1);
-  writeStore(store);
-  return true;
+export async function addWorkflow(config: WorkflowConfig): Promise<void> {
+  await enqueueWrite(() => {
+    const store = readStore();
+    store.workflows.push(config);
+    writeStore(store);
+  });
 }
 
-export function updateWorkflow(id: string, updates: Partial<WorkflowConfig>): WorkflowConfig | null {
-  const store = readStore();
-  const index = store.workflows.findIndex(w => w.id === id);
-  if (index === -1) return null;
-  store.workflows[index] = { ...store.workflows[index], ...updates };
-  writeStore(store);
-  return store.workflows[index];
+export async function deleteWorkflow(id: string): Promise<boolean> {
+  return enqueueWrite(() => {
+    const store = readStore();
+    const index = store.workflows.findIndex(w => w.id === id);
+    if (index === -1) return false;
+    store.workflows.splice(index, 1);
+    writeStore(store);
+    return true;
+  });
+}
+
+export async function updateWorkflow(id: string, updates: Partial<WorkflowConfig>): Promise<WorkflowConfig | null> {
+  return enqueueWrite(() => {
+    const store = readStore();
+    const index = store.workflows.findIndex(w => w.id === id);
+    if (index === -1) return null;
+    store.workflows[index] = { ...store.workflows[index], ...updates };
+    writeStore(store);
+    return store.workflows[index];
+  });
 }

@@ -2,9 +2,9 @@
 set -Eeuo pipefail
 
 
-PORT=5000
+PORT="${PORT:-5000}"
 COZE_WORKSPACE_PATH="${COZE_WORKSPACE_PATH:-$(pwd)}"
-DEPLOY_RUN_PORT=5000
+DEPLOY_RUN_PORT="${DEPLOY_RUN_PORT:-$PORT}"
 
 
 cd "${COZE_WORKSPACE_PATH}"
@@ -16,15 +16,21 @@ kill_port_if_listening() {
       echo "Port ${DEPLOY_RUN_PORT} is free."
       return
     fi
-    echo "Port ${DEPLOY_RUN_PORT} in use by PIDs: ${pids} (SIGKILL)"
-    echo "${pids}" | xargs -I {} kill -9 {}
+    echo "Port ${DEPLOY_RUN_PORT} in use by PIDs: ${pids} (SIGTERM)"
+    echo "${pids}" | xargs -I {} kill -15 {}
     sleep 1
     pids=$(ss -H -lntp 2>/dev/null | awk -v port="${DEPLOY_RUN_PORT}" '$4 ~ ":"port"$"' | grep -o 'pid=[0-9]*' | cut -d= -f2 | paste -sd' ' - || true)
     if [[ -n "${pids}" ]]; then
-      echo "Warning: port ${DEPLOY_RUN_PORT} still busy after SIGKILL, PIDs: ${pids}"
-    else
-      echo "Port ${DEPLOY_RUN_PORT} cleared."
+      echo "Port ${DEPLOY_RUN_PORT} still busy, force killing PIDs: ${pids} (SIGKILL)"
+      echo "${pids}" | xargs -I {} kill -9 {}
+      sleep 1
+      pids=$(ss -H -lntp 2>/dev/null | awk -v port="${DEPLOY_RUN_PORT}" '$4 ~ ":"port"$"' | grep -o 'pid=[0-9]*' | cut -d= -f2 | paste -sd' ' - || true)
     fi
+    if [[ -n "${pids}" ]]; then
+      echo "Warning: port ${DEPLOY_RUN_PORT} is still busy after SIGKILL, PIDs: ${pids}"
+      return 1
+    fi
+    echo "Port ${DEPLOY_RUN_PORT} cleared."
 }
 
 echo "Clearing port ${PORT} before start."

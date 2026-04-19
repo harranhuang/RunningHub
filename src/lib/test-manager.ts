@@ -43,6 +43,7 @@ if (!_global.__testPollingTimers) {
 }
 const activeSessions: Map<string, TestSession> = _global.__testSessions;
 const pollingTimers: Map<string, NodeJS.Timeout> = _global.__testPollingTimers;
+const SUBMIT_TIMEOUT_MS = 120000;
 
 /**
  * 获取 API Key：优先从服务端存储读取，回退从 Cookie 读取
@@ -287,6 +288,37 @@ async function submitSingleTask(
 }
 
 /**
+ * 为任务提交增加超时保护，避免单个请求长期挂起拖死整场测试
+ */
+async function submitSingleTaskWithTimeout(
+  apiKey: string,
+  workflowConfig: WorkflowConfig,
+  characterImages: string[],
+  sceneImages: string[],
+  taskIndex: number,
+  sessionId: string,
+  instanceType?: string,
+): Promise<TestTask> {
+  const timeoutTask: Promise<TestTask> = new Promise((resolve) => {
+    setTimeout(() => {
+      resolve({
+        id: `${sessionId}_task_${taskIndex}`,
+        taskId: null,
+        status: 'FAILED',
+        costTime: null,
+        error: `Submission timeout after ${Math.floor(SUBMIT_TIMEOUT_MS / 1000)}s`,
+        submittedAt: Date.now(),
+      });
+    }, SUBMIT_TIMEOUT_MS);
+  });
+
+  return Promise.race([
+    submitSingleTask(apiKey, workflowConfig, characterImages, sceneImages, taskIndex, sessionId, instanceType),
+    timeoutTask,
+  ]);
+}
+
+/**
  * 启动测试
  */
 export async function startTest(
@@ -356,34 +388,35 @@ export async function startTest(
   };
 
   activeSessions.set(sessionId, session);
+  startPolling(sessionId, apiKey);
 
-  // 并行提交所有任务
+  // 并行提交所有任务；每个任务独立落盘，避免 Promise.all 被单点卡死
   const submitPromises = Array.from({ length: taskCount }, (_, i) =>
-    submitSingleTask(apiKey, workflowConfig, characterImages, sceneImages, i, sessionId, instanceType)
+    submitSingleTaskWithTimeout(
+      apiKey,
+      workflowConfig,
+      characterImages,
+      sceneImages,
+      i,
+      sessionId,
+      instanceType
+    ).then((taskResult) => {
+      if (session.status !== 'RUNNING') return;
+      session.tasks[i] = taskResult;
+    }).catch(() => {
+      if (session.status !== 'RUNNING') return;
+      session.tasks[i] = {
+        id: `${sessionId}_task_${i}`,
+        taskId: null,
+        status: 'FAILED',
+        costTime: null,
+        error: 'Submission error',
+        submittedAt: Date.now(),
+      };
+    })
   );
 
-  // 不阻塞返回 sessionId，让任务在后台提交
-  Promise.all(submitPromises).then((results) => {
-    // 如果会话已被取消，不再更新任务或启动轮询
-    if (session.status !== 'RUNNING') return;
-
-    for (let i = 0; i < results.length; i++) {
-      session.tasks[i] = results[i];
-    }
-    // 启动轮询
-    startPolling(sessionId, apiKey);
-  }).catch(() => {
-    // 整体提交失败时标记所有 PENDING 任务为 FAILED（仅当会话仍在运行时）
-    if (session.status !== 'RUNNING') return;
-    for (const task of session.tasks) {
-      if (task.status === 'PENDING') {
-        task.status = 'FAILED';
-        task.error = 'Submission error';
-      }
-    }
-    session.status = 'COMPLETED';
-    session.completedAt = Date.now();
-  });
+  void Promise.allSettled(submitPromises);
 
   return { sessionId };
 }
@@ -392,10 +425,18 @@ export async function startTest(
  * 轮询任务状态
  */
 function startPolling(sessionId: string, apiKey: string): void {
-  const pollInterval = setInterval(async () => {
+  if (pollingTimers.has(sessionId)) return;
+
+  const scheduleNextPoll = () => {
+    const timer = setTimeout(() => {
+      void pollOnce();
+    }, 3000);
+    pollingTimers.set(sessionId, timer);
+  };
+
+  const pollOnce = async () => {
     const session = activeSessions.get(sessionId);
     if (!session || session.status !== 'RUNNING') {
-      clearInterval(pollInterval);
       pollingTimers.delete(sessionId);
       return;
     }
@@ -409,7 +450,6 @@ function startPolling(sessionId: string, apiKey: string): void {
       // 所有任务完成
       session.status = 'COMPLETED';
       session.completedAt = Date.now();
-      clearInterval(pollInterval);
       pollingTimers.delete(sessionId);
       return;
     }
@@ -457,9 +497,15 @@ function startPolling(sessionId: string, apiKey: string): void {
         task.status = statusResult.status as TaskStatus;
       }
     }
-  }, 3000); // 每3秒轮询一次
+    const latestSession = activeSessions.get(sessionId);
+    if (latestSession?.status === 'RUNNING') {
+      scheduleNextPoll();
+    } else {
+      pollingTimers.delete(sessionId);
+    }
+  };
 
-  pollingTimers.set(sessionId, pollInterval);
+  void pollOnce();
 }
 
 /**
@@ -506,7 +552,7 @@ export async function cancelTest(
 
   // 取消所有运行中的任务
   const runningTasks = session.tasks.filter(
-    t => (t.status === 'RUNNING' || t.status === 'QUEUED') && t.taskId
+    t => (t.status === 'RUNNING' || t.status === 'QUEUED' || t.status === 'PENDING') && t.taskId
   );
 
   await Promise.allSettled(
